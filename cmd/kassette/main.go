@@ -1,0 +1,134 @@
+// Command kassette is the Kassette web app and CLI.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"kassette/internal/api"
+	"kassette/internal/config"
+	"kassette/internal/secrets"
+	"kassette/internal/store/sqlite"
+	"kassette/internal/web"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+const usage = `Kassette: record and replay Kafka topics.
+
+Usage:
+  kassette <command> [flags]
+
+Commands:
+  serve      Run the web app (default listen :8080)
+  version    Print the version
+
+Run "kassette <command> -h" for command flags.
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "serve":
+		err = serve(os.Args[2:])
+	case "version", "--version", "-v":
+		fmt.Println(version)
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", os.Args[1], usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func newLogger(level, format string) *slog.Logger {
+	var lv slog.Level
+	_ = lv.UnmarshalText([]byte(level))
+	o := &slog.HandlerOptions{Level: lv}
+	if strings.EqualFold(format, "json") {
+		return slog.New(slog.NewJSONHandler(os.Stderr, o))
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, o))
+}
+
+func serve(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	cfgPath := fs.String("config", "", "path to YAML config file (or KASSETTE_CONFIG)")
+	listen := fs.String("listen", "", "listen address (overrides config, e.g. :8080)")
+	dataDir := fs.String("data", "", "data directory (overrides config)")
+	_ = fs.Parse(args)
+
+	cfg, err := config.Load(*cfgPath, nil)
+	if err != nil {
+		return err
+	}
+	if *listen != "" {
+		cfg.Listen = *listen
+	}
+	if *dataDir != "" {
+		cfg.DataDir = *dataDir
+		cfg.DBPath = cfg.DataDir + "/kassette.db"
+	}
+	log := newLogger(cfg.LogLevel, cfg.LogFormat)
+
+	ciph, err := secrets.New(cfg.SecretKey)
+	if err != nil {
+		return err
+	}
+	if len(cfg.SecretKey) == 0 {
+		log.Warn("KASSETTE_SECRET_KEY is not set: connections with passwords cannot be saved or used")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := sqlite.Open(ctx, cfg.DBPath, ciph)
+	if err != nil {
+		return fmt.Errorf("open database %s: %w", cfg.DBPath, err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			log.Error("close database", "err", err)
+		}
+		log.Info("database closed")
+	}()
+
+	srv := api.New(api.Options{Store: db, Log: log, Static: web.Handler(), Version: version})
+	hs := &http.Server{Addr: cfg.Listen, Handler: srv, ReadHeaderTimeout: 10 * time.Second}
+
+	errc := make(chan error, 1)
+	go func() {
+		log.Info("kassette listening", "addr", cfg.Listen, "db", cfg.DBPath, "version", version)
+		errc <- hs.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+		log.Info("shutting down")
+	}
+	shCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return hs.Shutdown(shCtx)
+}
