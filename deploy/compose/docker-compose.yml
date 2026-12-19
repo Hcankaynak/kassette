@@ -1,5 +1,14 @@
-# Local development stack. Step "connections": Kafka only.
-# MinIO, Kassette and the sample data generator are added in later steps.
+# Local development stack: single-node Kafka (KRaft) + Kassette.
+# MinIO and the sample data generator are added in later steps.
+#
+#   docker compose -f deploy/compose/docker-compose.yml up -d --build
+#   open http://localhost:8080
+#
+# Kafka listeners:
+#   kafka:19092     from other containers (use this in the Kassette UI)
+#   localhost:9092  from your machine (CLI tools, `make run`)
+name: kassette
+
 services:
   kafka:
     image: apache/kafka:3.9.1
@@ -20,8 +29,33 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_NUM_PARTITIONS: 3
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
       interval: 5s
       timeout: 10s
       retries: 20
+
+  kassette:
+    build:
+      context: ../..
+      args:
+        VERSION: dev-compose
+    image: kassette:dev
+    container_name: kassette
+    ports:
+      - "8080:8080"
+    environment:
+      # DEV ONLY key. Generate a real one with: openssl rand -base64 32
+      KASSETTE_SECRET_KEY: ZGV2LW9ubHktc2VjcmV0LWtleS0zMi1ieXRlcyEhISE=
+      KASSETTE_LOG_FORMAT: text
+    volumes:
+      - kassette-data:/data
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+volumes:
+  kafka-data:
+  kassette-data:

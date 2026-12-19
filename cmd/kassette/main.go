@@ -30,8 +30,9 @@ Usage:
   kassette <command> [flags]
 
 Commands:
-  serve      Run the web app (default listen :8080)
-  version    Print the version
+  serve        Run the web app (default listen :8080)
+  healthcheck  Exit 0 if the local server's /healthz answers (for Docker HEALTHCHECK)
+  version      Print the version
 
 Run "kassette <command> -h" for command flags.
 `
@@ -45,6 +46,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		err = serve(os.Args[2:])
+	case "healthcheck":
+		err = healthcheck(os.Args[2:])
 	case "version", "--version", "-v":
 		fmt.Println(version)
 	case "help", "-h", "--help":
@@ -57,6 +60,23 @@ func main() {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
+}
+
+// healthcheck lets distroless images (no curl/wget) probe the server.
+func healthcheck(args []string) error {
+	fs := flag.NewFlagSet("healthcheck", flag.ExitOnError)
+	url := fs.String("url", "http://127.0.0.1:8080/healthz", "health endpoint")
+	_ = fs.Parse(args)
+	cl := &http.Client{Timeout: 3 * time.Second}
+	res, err := cl.Get(*url)
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s returned %s", *url, res.Status)
+	}
+	return nil
 }
 
 func newLogger(level, format string) *slog.Logger {

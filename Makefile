@@ -3,7 +3,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 BIN := bin/kassette
 
-.PHONY: build web go test test-go test-web run dev kafka-up kafka-down
+.PHONY: build web go test test-go test-web run dev docker up down logs kafka-up kafka-down
 
 build: web go
 
@@ -30,8 +30,23 @@ run: go
 dev:
 	cd web && npm run dev
 
-kafka-up:
-	docker compose -f deploy/compose/docker-compose.yml up -d --wait kafka
+COMPOSE := docker compose -f deploy/compose/docker-compose.yml
 
-kafka-down:
-	docker compose -f deploy/compose/docker-compose.yml down
+docker:
+	docker build --build-arg VERSION=$(VERSION) -t kassette:$(VERSION) .
+
+# Full local stack: Kafka + Kassette on http://localhost:8080
+up:
+	$(COMPOSE) up -d --build --wait
+
+down:
+	$(COMPOSE) down
+
+logs:
+	$(COMPOSE) logs -f kassette
+
+# Kafka only (for `make run` against localhost:9092)
+kafka-up:
+	$(COMPOSE) up -d --wait kafka
+
+kafka-down: down

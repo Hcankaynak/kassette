@@ -239,7 +239,8 @@ function RowTest({ id }: { id: number }) {
       </button>
       {t.data && (
         <span className="ok" title={t.data.topics.join(", ")}>
-          ✓ {t.data.broker_count} brokers · {t.data.topic_count} topics
+          ✓ {t.data.broker_count} broker{t.data.broker_count === 1 ? "" : "s"} · {t.data.topic_count} topic
+          {t.data.topic_count === 1 ? "" : "s"}
         </span>
       )}
       {t.error && (
@@ -284,6 +285,7 @@ export function ConnectionsPage() {
           </button>
         </div>
       ) : (
+        <div className="table-wrap">
         <table className="table">
           <thead>
             <tr>
@@ -326,6 +328,7 @@ export function ConnectionsPage() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
 
       {editing !== null && (
