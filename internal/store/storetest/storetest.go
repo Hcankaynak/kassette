@@ -20,6 +20,8 @@ func Run(t *testing.T, newStore Factory) {
 	t.Run("Tapes", func(t *testing.T) { testTapes(t, newStore(t)) })
 	t.Run("TapesBigBatch", func(t *testing.T) { testBigBatch(t, newStore(t)) })
 	t.Run("Jobs", func(t *testing.T) { testJobs(t, newStore(t)) })
+	t.Run("Browse", func(t *testing.T) { testBrowse(t, newStore(t)) })
+	t.Run("TapeMaintenanceAndMixtapes", func(t *testing.T) { testTapeMaintenance(t, newStore(t)) })
 	t.Run("PingAndStats", func(t *testing.T) {
 		s := newStore(t)
 		if err := s.Ping(context.Background()); err != nil {

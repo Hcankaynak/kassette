@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"kassette/internal/jsonpath"
 )
 
 // TapeStatus is the lifecycle state of a tape.
@@ -126,6 +128,84 @@ type TapeFilter struct {
 type MessageQuery struct {
 	AfterSeq int64 // exclusive; -1 = from the start
 	Limit    int
+	Filter   MessageFilter
+}
+
+// KeyMode says how MessageFilter.Key is matched.
+type KeyMode string
+
+const (
+	KeyExact    KeyMode = "exact"
+	KeyPrefix   KeyMode = "prefix"
+	KeyContains KeyMode = "contains"
+)
+
+// MessageFilter narrows messages. Zero fields do not filter. It is also
+// stored inside mixtape definitions, so its JSON form is persistent.
+type MessageFilter struct {
+	Topics    []string   `json:"topics,omitempty"`
+	Partition *int32     `json:"partition,omitempty"`
+	Key       string     `json:"key,omitempty"`
+	KeyMode   KeyMode    `json:"key_mode,omitempty"` // default exact
+	FromMs    int64      `json:"from_ms,omitempty"`  // inclusive
+	ToMs      int64      `json:"to_ms,omitempty"`    // exclusive
+	Text      string     `json:"text,omitempty"`     // substring of the value, ASCII case-insensitive
+	JSONPath  string     `json:"jsonpath,omitempty"` // value must be JSON and have this path
+	JSONEq    *string    `json:"jsonpath_eq,omitempty"`
+	SeqRanges [][2]int64 `json:"seqs,omitempty"` // inclusive [from, to] ranges
+}
+
+// IsZero reports whether the filter matches everything.
+func (f MessageFilter) IsZero() bool {
+	return len(f.Topics) == 0 && f.Partition == nil && f.Key == "" && f.FromMs == 0 && f.ToMs == 0 &&
+		f.Text == "" && f.JSONPath == "" && f.JSONEq == nil && len(f.SeqRanges) == 0
+}
+
+// Validate checks the filter.
+func (f *MessageFilter) Validate() error {
+	switch f.KeyMode {
+	case "":
+		f.KeyMode = KeyExact
+	case KeyExact, KeyPrefix, KeyContains:
+	default:
+		return &ValidationError{"key_mode", "must be exact, prefix or contains"}
+	}
+	if f.FromMs < 0 || f.ToMs < 0 || (f.ToMs > 0 && f.FromMs >= f.ToMs) {
+		return &ValidationError{"to_ms", "time range is empty or negative"}
+	}
+	if f.JSONEq != nil && f.JSONPath == "" {
+		return &ValidationError{"jsonpath", "is required with jsonpath_eq"}
+	}
+	if f.JSONPath != "" {
+		p, err := jsonpath.Parse(f.JSONPath)
+		if err != nil {
+			return &ValidationError{"jsonpath", err.Error()}
+		}
+		f.JSONPath = p.String()
+	}
+	if len(f.SeqRanges) > 10000 {
+		return &ValidationError{"seqs", "too many ranges (max 10000)"}
+	}
+	for _, r := range f.SeqRanges {
+		if r[0] < 0 || r[1] < r[0] {
+			return &ValidationError{"seqs", "each range must be [from, to] with 0 <= from <= to"}
+		}
+	}
+	return nil
+}
+
+// TapeUpdate changes tape metadata; nil fields are unchanged. Messages never change.
+type TapeUpdate struct {
+	Name        *string
+	Description *string
+	Tags        *[]string
+}
+
+// EditedMessage is a hand-edited copy of a message.
+type EditedMessage struct {
+	Key     []byte
+	Value   []byte
+	Headers []Header
 }
 
 // TapeRepo persists tapes and their messages.
@@ -133,7 +213,19 @@ type TapeRepo interface {
 	Create(ctx context.Context, t Tape) (Tape, error)
 	Get(ctx context.Context, id int64) (Tape, error)
 	List(ctx context.Context, f TapeFilter) ([]Tape, error)
-	Delete(ctx context.Context, id int64) error
+	Update(ctx context.Context, id int64, u TapeUpdate) (Tape, error)
+	// Delete removes a tape and its messages. It fails with ErrConflict while
+	// the tape is recording, or while mixtapes use it unless force is set
+	// (force removes those mixtape parts).
+	Delete(ctx context.Context, id int64, force bool) error
+	// Duplicate copies a tape (metadata and messages) under a new name.
+	Duplicate(ctx context.Context, id int64, name string) (Tape, error)
+	CountMessages(ctx context.Context, tapeID int64, f MessageFilter) (int64, error)
+	GetMessage(ctx context.Context, tapeID, seq int64) (Message, error)
+	// SaveEdit stores an edited copy of message seq of tape tapeID in the
+	// tape's companion "(edits)" tape, created on first use. The source tape
+	// is never changed. Returns the edits tape and the new message.
+	SaveEdit(ctx context.Context, tapeID, seq int64, e EditedMessage) (Tape, Message, error)
 	// NewWriter appends messages to a tape in batched transactions. topics
 	// seeds the per-topic stats (partition counts) before any message arrives.
 	NewWriter(ctx context.Context, tapeID int64, topics []TapeTopic) (MessageWriter, error)

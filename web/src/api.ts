@@ -88,6 +88,96 @@ export interface Tape {
   created_at: string;
 }
 
+export type KeyMode = "exact" | "prefix" | "contains";
+
+export interface MessageFilter {
+  topics?: string[];
+  partition?: number;
+  key?: string;
+  key_mode?: KeyMode;
+  from_ms?: number;
+  to_ms?: number;
+  text?: string;
+  jsonpath?: string;
+  jsonpath_eq?: string;
+  seqs?: [number, number][];
+}
+
+export interface MessagePreview {
+  tape_id: number;
+  seq: number;
+  topic: string;
+  partition: number;
+  offset: number;
+  timestamp_ms: number;
+  key_preview: string;
+  key_null: boolean;
+  key_binary: boolean;
+  key_size: number;
+  value_preview: string;
+  value_null: boolean;
+  value_binary: boolean;
+  value_json: boolean;
+  value_size: number;
+  header_count: number;
+}
+
+export interface Header {
+  key: string;
+  value: string | null; // base64
+}
+
+export interface Message extends MessagePreview {
+  key: string | null; // base64
+  value: string | null; // base64
+  headers: Header[];
+}
+
+export interface Page<T> {
+  items: T[];
+  next_cursor?: string;
+}
+
+export interface MixtapePart {
+  tape_id: number;
+  filter: MessageFilter;
+}
+
+export interface Mixtape {
+  id: number;
+  name: string;
+  description: string;
+  parts: MixtapePart[];
+  record_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MixtapeInput {
+  name: string;
+  description: string;
+  parts: MixtapePart[];
+}
+
+// filterParams renders a filter as URL parameters for the messages endpoints.
+export function filterParams(f: MessageFilter): URLSearchParams {
+  const p = new URLSearchParams();
+  for (const t of f.topics ?? []) p.append("topic", t);
+  if (f.partition !== undefined) p.set("partition", String(f.partition));
+  if (f.key) {
+    p.set("key", f.key);
+    if (f.key_mode && f.key_mode !== "exact") p.set("key_mode", f.key_mode);
+  }
+  if (f.from_ms) p.set("from_ms", String(f.from_ms));
+  if (f.to_ms) p.set("to_ms", String(f.to_ms));
+  if (f.text) p.set("text", f.text);
+  if (f.jsonpath) {
+    p.set("jsonpath", f.jsonpath);
+    if (f.jsonpath_eq !== undefined) p.set("jsonpath_eq", f.jsonpath_eq);
+  }
+  return p;
+}
+
 export type JobType = "record" | "play" | "perf" | "export" | "import";
 export type JobStatus = "pending" | "running" | "stopping" | "succeeded" | "failed" | "cancelled" | "interrupted";
 export const terminalStatuses: JobStatus[] = ["succeeded", "failed", "cancelled", "interrupted"];
@@ -209,6 +299,36 @@ export const api = {
     list: (q = "", tag = "") =>
       request<{ items: Tape[] }>("GET", `/tapes?${new URLSearchParams({ q, tag })}`).then((r) => r.items),
     get: (id: number) => request<Tape>("GET", `/tapes/${id}`),
+    update: (id: number, u: { name?: string; description?: string; tags?: string[] }) =>
+      request<Tape>("PATCH", `/tapes/${id}`, u),
+    remove: (id: number, force = false) => request<void>("DELETE", `/tapes/${id}${force ? "?force=true" : ""}`),
+    duplicate: (id: number, name = "") => request<Tape>("POST", `/tapes/${id}/duplicate`, { name }),
+    messages: (id: number, f: MessageFilter, cursor?: string, limit = 200) => {
+      const p = filterParams(f);
+      if (cursor) p.set("cursor", cursor);
+      p.set("limit", String(limit));
+      return request<Page<MessagePreview>>("GET", `/tapes/${id}/messages?${p}`);
+    },
+    count: (id: number, f: MessageFilter) =>
+      request<{ count: number }>("GET", `/tapes/${id}/messages/count?${filterParams(f)}`).then((r) => r.count),
+    message: (id: number, seq: number) => request<Message>("GET", `/tapes/${id}/messages/${seq}`),
+    saveEdit: (id: number, seq: number, m: { key: string | null; value: string | null; headers: Header[] }) =>
+      request<{ tape: Tape; message: Message }>("POST", `/tapes/${id}/messages/${seq}/edits`, m),
+  },
+  mixtapes: {
+    list: () => request<{ items: Mixtape[] }>("GET", "/mixtapes").then((r) => r.items),
+    get: (id: number) => request<Mixtape>("GET", `/mixtapes/${id}`),
+    create: (m: MixtapeInput) => request<Mixtape>("POST", "/mixtapes", m),
+    update: (id: number, m: MixtapeInput) => request<Mixtape>("PUT", `/mixtapes/${id}`, m),
+    remove: (id: number) => request<void>("DELETE", `/mixtapes/${id}`),
+    addParts: (id: number, parts: MixtapePart[]) => request<Mixtape>("POST", `/mixtapes/${id}/parts`, { parts }),
+    count: (parts: MixtapePart[]) =>
+      request<{ count: number }>("POST", "/mixtapes/count", { parts }).then((r) => r.count),
+    messages: (id: number, cursor?: string, limit = 200) =>
+      request<Page<MessagePreview>>(
+        "GET",
+        `/mixtapes/${id}/messages?${new URLSearchParams(cursor ? { cursor, limit: String(limit) } : { limit: String(limit) })}`,
+      ),
   },
   jobs: {
     list: (params: { type?: JobType; status?: JobStatus; limit?: number } = {}) =>
@@ -262,4 +382,17 @@ export function formatBytes(n: number): string {
   const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
   const v = n / 1024 ** i;
   return `${v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
+}
+
+// formatRange shows a time range compactly: the date once when both ends
+// fall on the same day.
+// Returns [date line, time line].
+export function formatRange(from: number, to: number): [string, string] {
+  const a = new Date(from);
+  const b = new Date(to);
+  const time = (d: Date) => d.toLocaleTimeString(undefined, { hour12: false });
+  const date = (d: Date) =>
+    d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  if (a.toDateString() === b.toDateString()) return [date(a), `${time(a)} → ${time(b)}`];
+  return [`${date(a)} → ${date(b)}`, `${time(a)} → ${time(b)}`];
 }

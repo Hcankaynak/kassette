@@ -40,6 +40,7 @@ type harness struct {
 	srv  *Server
 	last *fakeAdmin
 	fail bool
+	db   store.Store
 }
 
 func newHarness(t *testing.T) *harness {
@@ -49,7 +50,7 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	h := &harness{t: t}
+	h := &harness{t: t, db: db}
 	h.srv = New(Options{Store: db, Runner: jobs.NewRunner(db, jobs.NewBus(), nil), AdminFactory: func(c store.Connection) (KafkaAdmin, error) {
 		h.last = &fakeAdmin{conn: c, fail: h.fail}
 		return h.last, nil

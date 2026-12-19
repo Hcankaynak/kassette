@@ -158,6 +158,9 @@ CREATE TABLE messages (
 CREATE UNIQUE INDEX messages_tape_seq   ON messages(tape_id, seq);
 CREATE INDEX        messages_tape_topic ON messages(tape_id, topic, partition, seq);
 CREATE INDEX        messages_tape_ts    ON messages(tape_id, timestamp_ms, seq);
+-- 0002: added in the tape-browser step. Serves exact and prefix key filters
+-- (1.0 s → 0.03 s on 820k messages) at ~18% lower recording throughput.
+CREATE INDEX        messages_tape_key   ON messages(tape_id, key, seq);
 
 CREATE TABLE mixtapes (
   id               INTEGER PRIMARY KEY,
@@ -278,7 +281,7 @@ All mutating calls need a session cookie + CSRF header (`X-Kassette-CSRF`).
 | Method | Path | |
 |---|---|---|
 | GET    | `/tapes?q=&tag=` | library |
-| GET/PATCH/DELETE | `/tapes/{id}` | PATCH: name, description, tags |
+| GET/PATCH/DELETE | `/tapes/{id}` | PATCH: name, description, tags. DELETE: 409 `in_use` (with `used_by`) while mixtapes use it; `?force=true` removes those parts |
 | POST   | `/tapes/{id}/duplicate` | |
 | GET    | `/tapes/{id}/messages` | `topic, partition, key, key_mode(exact/prefix/contains), from_ms, to_ms, text, jsonpath, jsonpath_eq, cursor, limit` |
 | GET    | `/tapes/{id}/messages/count` | same filters → count (separate, may be slow) |
@@ -291,6 +294,7 @@ All mutating calls need a session cookie + CSRF header (`X-Kassette-CSRF`).
 | Method | Path | |
 |---|---|---|
 | GET/POST | `/mixtapes` | |
+| POST   | `/mixtapes/count` | `{parts}` → count, to preview a selection before saving |
 | GET/PUT/DELETE | `/mixtapes/{id}` | |
 | POST   | `/mixtapes/{id}/parts` | append a selection (filter or seq ranges) |
 | GET    | `/mixtapes/{id}/messages` | merged view, paginated |

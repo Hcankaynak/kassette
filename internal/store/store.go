@@ -25,12 +25,27 @@ type ValidationError struct {
 
 func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }
 
+// InUseError reports that something cannot be deleted because others use it.
+// It matches ErrConflict with errors.Is.
+type InUseError struct {
+	What string
+	By   []string
+}
+
+func (e *InUseError) Error() string {
+	return e.What + " is used by mixtape(s): " + strings.Join(e.By, ", ")
+}
+
+// Is makes errors.Is(err, ErrConflict) true.
+func (e *InUseError) Is(target error) bool { return target == ErrConflict }
+
 // Store is the root persistence interface. Repositories for tapes, jobs, etc.
 // are added as the corresponding features are built.
 type Store interface {
 	Connections() ConnectionRepo
 	Settings() SettingsRepo
 	Tapes() TapeRepo
+	Mixtapes() MixtapeRepo
 	Jobs() JobRepo
 	Stats(ctx context.Context) (StorageStats, error)
 	Ping(ctx context.Context) error

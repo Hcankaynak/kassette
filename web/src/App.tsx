@@ -7,6 +7,8 @@ import { JobPage } from "./jobs/JobPage";
 import { JobsPage } from "./jobs/JobsPage";
 import { RecordPage } from "./record/RecordPage";
 import { TapesPage } from "./tapes/TapesPage";
+import { TapeDetailPage } from "./tapes/TapeDetailPage";
+import { MixtapePage, MixtapesPage } from "./mixtapes/MixtapesPage";
 
 // Screens are enabled as each build step lands.
 const nav: { to: string; label: string; ready: boolean }[] = [
@@ -14,7 +16,7 @@ const nav: { to: string; label: string; ready: boolean }[] = [
   { to: "/connections", label: "Connections", ready: true },
   { to: "/record", label: "Record", ready: true },
   { to: "/tapes", label: "Tapes", ready: true },
-  { to: "/mixtapes", label: "Mixtapes", ready: false },
+  { to: "/mixtapes", label: "Mixtapes", ready: true },
   { to: "/profiles", label: "Mutation profiles", ready: false },
   { to: "/play", label: "Play", ready: false },
   { to: "/perf", label: "Perf", ready: false },
@@ -98,6 +100,9 @@ export function App() {
             <Route path="/connections" element={<ConnectionsPage />} />
             <Route path="/record" element={<RecordPage />} />
             <Route path="/tapes" element={<TapesPage />} />
+            <Route path="/tapes/:id" element={<TapeDetailPage />} />
+            <Route path="/mixtapes" element={<MixtapesPage />} />
+            <Route path="/mixtapes/:id" element={<MixtapePage />} />
             <Route path="/jobs" element={<JobsPage />} />
             <Route path="/jobs/:id" element={<JobPage />} />
             <Route path="*" element={<div className="empty">Page not found.</div>} />

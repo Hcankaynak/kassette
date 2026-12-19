@@ -84,6 +84,22 @@ func (s *Server) routes() {
 
 	m.HandleFunc("GET "+v1+"/tapes", s.listTapes)
 	m.HandleFunc("GET "+v1+"/tapes/{id}", s.getTape)
+	m.HandleFunc("PATCH "+v1+"/tapes/{id}", s.updateTape)
+	m.HandleFunc("DELETE "+v1+"/tapes/{id}", s.deleteTape)
+	m.HandleFunc("POST "+v1+"/tapes/{id}/duplicate", s.duplicateTape)
+	m.HandleFunc("GET "+v1+"/tapes/{id}/messages", s.tapeMessages)
+	m.HandleFunc("GET "+v1+"/tapes/{id}/messages/count", s.tapeMessageCount)
+	m.HandleFunc("GET "+v1+"/tapes/{id}/messages/{seq}", s.tapeMessage)
+	m.HandleFunc("POST "+v1+"/tapes/{id}/messages/{seq}/edits", s.saveEdit)
+
+	m.HandleFunc("GET "+v1+"/mixtapes", s.listMixtapes)
+	m.HandleFunc("POST "+v1+"/mixtapes", s.createMixtape)
+	m.HandleFunc("POST "+v1+"/mixtapes/count", s.countParts)
+	m.HandleFunc("GET "+v1+"/mixtapes/{id}", s.getMixtape)
+	m.HandleFunc("PUT "+v1+"/mixtapes/{id}", s.updateMixtape)
+	m.HandleFunc("DELETE "+v1+"/mixtapes/{id}", s.deleteMixtape)
+	m.HandleFunc("POST "+v1+"/mixtapes/{id}/parts", s.addMixtapeParts)
+	m.HandleFunc("GET "+v1+"/mixtapes/{id}/messages", s.mixtapeMessages)
 
 	m.HandleFunc("POST "+v1+"/jobs/record", s.startRecord)
 	m.HandleFunc("POST "+v1+"/jobs/stop-all", s.stopAllJobs)
@@ -200,8 +216,10 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	}
 }
 
-func decodeJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 1<<20))
+func decodeJSON(r *http.Request, v any) error { return decodeJSONLimit(r, v, 1<<20) }
+
+func decodeJSONLimit(r *http.Request, v any, limit int64) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return &store.ValidationError{Field: "body", Message: "invalid JSON: " + err.Error()}

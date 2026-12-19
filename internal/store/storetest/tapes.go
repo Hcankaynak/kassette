@@ -138,13 +138,13 @@ func testTapes(t *testing.T, s store.Store) {
 		t.Fatalf("status = %s", o.Status)
 	}
 
-	if err := repo.Delete(ctx, tp.ID); err != nil {
+	if err := repo.Delete(ctx, tp.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if left, _ := repo.Messages(ctx, tp.ID, store.MessageQuery{AfterSeq: -1}); len(left) != 0 {
 		t.Fatal("messages not deleted with tape")
 	}
-	if err := repo.Delete(ctx, tp.ID); !errors.Is(err, store.ErrNotFound) {
+	if err := repo.Delete(ctx, tp.ID, false); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }
