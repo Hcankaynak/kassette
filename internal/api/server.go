@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"kassette/internal/jobs"
 	"kassette/internal/kafkax"
 	"kassette/internal/secrets"
 	"kassette/internal/store"
@@ -38,6 +39,7 @@ type Options struct {
 	Log          *slog.Logger
 	Static       http.Handler // SPA handler; nil = none
 	AdminFactory AdminFactory
+	Runner       *jobs.Runner
 	Version      string
 	KafkaTimeout time.Duration // per admin call; default 15s
 }
@@ -80,6 +82,20 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v1+"/connections/{id}/topics", s.connectionTopics)
 	m.HandleFunc("GET "+v1+"/connections/{id}/groups", s.connectionGroups)
 
+	m.HandleFunc("GET "+v1+"/tapes", s.listTapes)
+	m.HandleFunc("GET "+v1+"/tapes/{id}", s.getTape)
+
+	m.HandleFunc("POST "+v1+"/jobs/record", s.startRecord)
+	m.HandleFunc("POST "+v1+"/jobs/stop-all", s.stopAllJobs)
+	m.HandleFunc("GET "+v1+"/jobs", s.listJobs)
+	m.HandleFunc("GET "+v1+"/jobs/{id}", s.getJob)
+	m.HandleFunc("GET "+v1+"/jobs/{id}/metrics", s.jobMetrics)
+	m.HandleFunc("GET "+v1+"/jobs/{id}/report.json", s.jobReport)
+	m.HandleFunc("GET "+v1+"/jobs/{id}/events", s.jobEvents)
+	m.HandleFunc("POST "+v1+"/jobs/{id}/stop", s.jobControl("stop"))
+	m.HandleFunc("POST "+v1+"/jobs/{id}/cancel", s.jobControl("cancel"))
+	m.HandleFunc("GET "+v1+"/events", s.events)
+
 	m.HandleFunc("GET "+v1+"/system/storage", s.systemStorage)
 	m.HandleFunc("GET "+v1+"/system/info", s.systemInfo)
 
@@ -112,7 +128,8 @@ type statusWriter struct {
 	status int
 }
 
-func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
+func (w *statusWriter) WriteHeader(code int)        { w.status = code; w.ResponseWriter.WriteHeader(code) }
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 func (w *statusWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()

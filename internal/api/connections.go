@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"kassette/internal/kafkax"
 	"kassette/internal/store"
 )
 
@@ -222,6 +223,10 @@ func (s *Server) connectionTopics(w http.ResponseWriter, r *http.Request) {
 	filter, isRegex := q.Get("q"), false
 	if re := q.Get("regex"); re != "" {
 		filter, isRegex = re, true
+		if _, err := kafkax.TopicMatcher(re, true); err != nil {
+			s.fail(w, &store.ValidationError{Field: "regex", Message: err.Error()})
+			return
+		}
 	}
 	s.withAdmin(w, r, c, func(ctx context.Context, a KafkaAdmin) (any, error) {
 		ts, err := a.Topics(ctx, filter, isRegex)

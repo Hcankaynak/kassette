@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, type Connection, type Environment, type Security, type TestResult } from "../api";
 import { EnvBadge } from "../components/EnvBadge";
+import { Field } from "../components/Field";
 import {
   emptyForm,
   formFromConnection,
@@ -38,26 +39,6 @@ function TestResultView({ result, error }: { result?: TestResult; error?: Error 
         </div>
       )}
     </div>
-  );
-}
-
-function Field({
-  label,
-  error,
-  hint,
-  children,
-}: {
-  label: string;
-  error?: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className={`field ${error ? "field--error" : ""}`}>
-      <span className="field-label">{label}</span>
-      {children}
-      {error ? <span className="field-error">{error}</span> : hint && <span className="field-hint">{hint}</span>}
-    </label>
   );
 }
 

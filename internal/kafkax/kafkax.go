@@ -121,6 +121,9 @@ func (a *Admin) Close() { a.cl.Close() }
 // Client exposes the underlying kgo client.
 func (a *Admin) Client() *kgo.Client { return a.cl }
 
+// Kadm exposes the underlying kadm client.
+func (a *Admin) Kadm() *kadm.Client { return a.adm }
+
 // Test fetches cluster metadata and topic list.
 func (a *Admin) Test(ctx context.Context) (TestResult, error) {
 	start := time.Now()

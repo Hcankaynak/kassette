@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,6 +17,7 @@ import (
 
 	"kassette/internal/api"
 	"kassette/internal/config"
+	"kassette/internal/jobs"
 	"kassette/internal/secrets"
 	"kassette/internal/store/sqlite"
 	"kassette/internal/web"
@@ -31,6 +33,7 @@ Usage:
 
 Commands:
   serve        Run the web app (default listen :8080)
+  record       Record topics into a tape (CLI, no web UI needed)
   healthcheck  Exit 0 if the local server's /healthz answers (for Docker HEALTHCHECK)
   version      Print the version
 
@@ -46,6 +49,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		err = serve(os.Args[2:])
+	case "record":
+		err = record(os.Args[2:])
 	case "healthcheck":
 		err = healthcheck(os.Args[2:])
 	case "version", "--version", "-v":
@@ -131,8 +136,19 @@ func serve(args []string) error {
 		log.Info("database closed")
 	}()
 
-	srv := api.New(api.Options{Store: db, Log: log, Static: web.Handler(), Version: version})
-	hs := &http.Server{Addr: cfg.Listen, Handler: srv, ReadHeaderTimeout: 10 * time.Second}
+	runner := jobs.NewRunner(db, jobs.NewBus(), log)
+	if err := runner.Recover(ctx); err != nil {
+		return err
+	}
+
+	srv := api.New(api.Options{Store: db, Log: log, Static: web.Handler(), Runner: runner, Version: version})
+	// Request contexts derive from baseCtx so long-lived SSE streams end on shutdown.
+	baseCtx, cancelBase := context.WithCancel(context.Background())
+	defer cancelBase()
+	hs := &http.Server{
+		Addr: cfg.Listen, Handler: srv, ReadHeaderTimeout: 10 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return baseCtx },
+	}
 
 	errc := make(chan error, 1)
 	go func() {
@@ -146,9 +162,15 @@ func serve(args []string) error {
 			return err
 		}
 	case <-ctx.Done():
-		log.Info("shutting down")
+		log.Info("shutting down: stopping jobs")
 	}
+	// Order: stop jobs (they flush their writes and record "interrupted"),
+	// close SSE streams, drain HTTP, then the deferred db.Close runs.
 	shCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	if err := runner.Shutdown(shCtx); err != nil {
+		log.Error("job shutdown", "err", err)
+	}
+	cancelBase()
 	return hs.Shutdown(shCtx)
 }

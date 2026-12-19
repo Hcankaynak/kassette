@@ -3,7 +3,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 BIN := bin/kassette
 
-.PHONY: build web go test test-go test-web run dev docker up down logs kafka-up kafka-down
+.PHONY: build web go test test-go test-integration test-web run dev docker up down logs kafka-up kafka-down
 
 build: web go
 
@@ -18,6 +18,10 @@ test: test-go test-web
 test-go:
 	go vet ./...
 	go test ./...
+
+# Real Kafka in Docker via Testcontainers (or KASSETTE_TEST_KAFKA=host:port).
+test-integration:
+	go test -tags integration -count=1 ./...
 
 test-web:
 	cd web && npm run typecheck && npm test

@@ -1,5 +1,5 @@
-# Local development stack: single-node Kafka (KRaft) + Kassette.
-# MinIO and the sample data generator are added in later steps.
+# Local development stack: single-node Kafka (KRaft), Kassette and a sample
+# data generator producing gw.quotes / gw.orders / gw.trades. MinIO comes later.
 #
 #   docker compose -f deploy/compose/docker-compose.yml up -d --build
 #   open http://localhost:8080
@@ -55,6 +55,20 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+
+  datagen:
+    build:
+      context: ../..
+      target: datagen
+    image: kassette-datagen:dev
+    container_name: kassette-datagen
+    environment:
+      DATAGEN_BROKERS: kafka:19092
+      DATAGEN_RATE: "200" # messages/s in total
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   kafka-data:

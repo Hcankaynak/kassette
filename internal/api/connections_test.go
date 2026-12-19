@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"kassette/internal/jobs"
 	"kassette/internal/kafkax"
 	"kassette/internal/secrets"
 	"kassette/internal/store"
@@ -49,7 +50,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	t.Cleanup(func() { db.Close() })
 	h := &harness{t: t}
-	h.srv = New(Options{Store: db, AdminFactory: func(c store.Connection) (KafkaAdmin, error) {
+	h.srv = New(Options{Store: db, Runner: jobs.NewRunner(db, jobs.NewBus(), nil), AdminFactory: func(c store.Connection) (KafkaAdmin, error) {
 		h.last = &fakeAdmin{conn: c, fail: h.fail}
 		return h.last, nil
 	}})

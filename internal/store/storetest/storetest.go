@@ -17,6 +17,9 @@ type Factory func(t *testing.T) store.Store
 func Run(t *testing.T, newStore Factory) {
 	t.Run("Connections", func(t *testing.T) { testConnections(t, newStore(t)) })
 	t.Run("Settings", func(t *testing.T) { testSettings(t, newStore(t)) })
+	t.Run("Tapes", func(t *testing.T) { testTapes(t, newStore(t)) })
+	t.Run("TapesBigBatch", func(t *testing.T) { testBigBatch(t, newStore(t)) })
+	t.Run("Jobs", func(t *testing.T) { testJobs(t, newStore(t)) })
 	t.Run("PingAndStats", func(t *testing.T) {
 		s := newStore(t)
 		if err := s.Ping(context.Background()); err != nil {

@@ -30,6 +30,8 @@ func (e *ValidationError) Error() string { return e.Field + ": " + e.Message }
 type Store interface {
 	Connections() ConnectionRepo
 	Settings() SettingsRepo
+	Tapes() TapeRepo
+	Jobs() JobRepo
 	Stats(ctx context.Context) (StorageStats, error)
 	Ping(ctx context.Context) error
 	Close() error

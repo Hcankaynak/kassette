@@ -21,12 +21,18 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 COPY --from=web /src/internal/web/dist/ internal/web/dist/
 ARG VERSION=dev
-RUN go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/kassette ./cmd/kassette
+RUN go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/kassette ./cmd/kassette \
+ && go build -trimpath -ldflags "-s -w" -o /out/datagen ./cmd/datagen
 # Data directory owned by the distroless nonroot user (65532), so a fresh
 # named volume mounted at /data inherits the right ownership.
 RUN mkdir -p /out/data && chown 65532:65532 /out/data
 
-# ---- runtime ----
+# ---- sample data generator (dev only: `docker build --target datagen`) ----
+FROM gcr.io/distroless/static-debian12:nonroot AS datagen
+COPY --from=build /out/datagen /usr/local/bin/datagen
+ENTRYPOINT ["datagen"]
+
+# ---- runtime (default target) ----
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/kassette /usr/local/bin/kassette
 COPY --from=build --chown=65532:65532 /out/data /data
