@@ -41,6 +41,10 @@ type Options struct {
 	Static       http.Handler // SPA handler; nil = none
 	AdminFactory AdminFactory
 	Runner       *jobs.Runner
+	// Metrics serves /metrics (Prometheus); nil = not exposed.
+	Metrics http.Handler
+	// TempDir holds uploads while they are imported (on the data volume).
+	TempDir string
 	// Player is the template for replays (tests inject fakes); nil = Kafka.
 	Player       *engine.Player
 	Version      string
@@ -73,6 +77,9 @@ func (s *Server) routes() {
 	m := s.mux
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	m.HandleFunc("GET /readyz", s.readyz)
+	if s.opts.Metrics != nil {
+		m.Handle("GET /metrics", s.opts.Metrics)
+	}
 
 	const v1 = "/api/v1"
 	m.HandleFunc("GET "+v1+"/connections", s.listConnections)
@@ -94,6 +101,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v1+"/tapes/{id}/messages/count", s.tapeMessageCount)
 	m.HandleFunc("GET "+v1+"/tapes/{id}/messages/{seq}", s.tapeMessage)
 	m.HandleFunc("POST "+v1+"/tapes/{id}/messages/{seq}/edits", s.saveEdit)
+	m.HandleFunc("GET "+v1+"/tapes/{id}/export.parquet", s.exportParquet("tape"))
+	m.HandleFunc("POST "+v1+"/tapes/import", s.importTape)
 
 	m.HandleFunc("GET "+v1+"/mixtapes", s.listMixtapes)
 	m.HandleFunc("POST "+v1+"/mixtapes", s.createMixtape)
@@ -103,6 +112,7 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE "+v1+"/mixtapes/{id}", s.deleteMixtape)
 	m.HandleFunc("POST "+v1+"/mixtapes/{id}/parts", s.addMixtapeParts)
 	m.HandleFunc("GET "+v1+"/mixtapes/{id}/messages", s.mixtapeMessages)
+	m.HandleFunc("GET "+v1+"/mixtapes/{id}/export.parquet", s.exportParquet("mixtape"))
 
 	m.HandleFunc("POST "+v1+"/jobs/record", s.startRecord)
 	m.HandleFunc("POST "+v1+"/jobs/play", s.startPlay)
@@ -138,7 +148,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.opts.Log.Error("panic", "err", rec, "path", r.URL.Path, "stack", string(debug.Stack()))
 			writeError(sw, http.StatusInternalServerError, "internal", "internal error", nil)
 		}
-		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
+		if r.URL.Path != "/healthz" && r.URL.Path != "/readyz" && r.URL.Path != "/metrics" {
 			s.opts.Log.Debug("http", "method", r.Method, "path", r.URL.Path, "status", sw.status, "dur", time.Since(start))
 		}
 	}()

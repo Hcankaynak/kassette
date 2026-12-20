@@ -56,6 +56,15 @@ func (c *cliControl) Sample(_ time.Time, s any) {
 	if c.quiet {
 		return
 	}
+	if ts, ok := s.(engine.TransferSample); ok {
+		pct := ""
+		if ts.Total > 0 {
+			pct = fmt.Sprintf(" (%.0f%%)", float64(ts.Rows)*100/float64(ts.Total))
+		}
+		fmt.Fprintf(os.Stderr, "\r\033[K%6.0fs  %d/%d rows%s  %s  %.0f rows/s",
+			float64(ts.ElapsedMs)/1000, ts.Rows, ts.Total, pct, humanBytes(ts.Bytes), ts.Rate)
+		return
+	}
 	if ps, ok := s.(engine.PlaySample); ok {
 		loop := fmt.Sprintf("loop %d/%d", ps.Loop, ps.Loops)
 		if ps.Loops == 0 {

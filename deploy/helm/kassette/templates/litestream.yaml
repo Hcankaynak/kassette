@@ -1,0 +1,43 @@
+{{- if .Values.litestream.enabled }}
+{{- $r := .Values.litestream.replica }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kassette.fullname" . }}-litestream
+  labels:
+    {{- include "kassette.labels" . | nindent 4 }}
+data:
+  litestream.yml: |
+    # Prometheus metrics of the replication itself on :9090/metrics.
+    addr: ":9090"
+    dbs:
+      - path: /data/kassette.db
+        replicas:
+          - url: {{ $r.url | quote }}
+            {{- with $r.endpoint }}
+            endpoint: {{ . | quote }}
+            {{- end }}
+            {{- with $r.region }}
+            region: {{ . | quote }}
+            {{- end }}
+            force-path-style: {{ $r.forcePathStyle }}
+            skip-verify: {{ $r.skipVerify }}
+            sync-interval: {{ $r.syncInterval }}
+            retention: {{ $r.retention }}
+            {{- with $r.snapshotInterval }}
+            snapshot-interval: {{ . }}
+            {{- end }}
+{{- if and (not $r.existingSecret) $r.accessKeyId }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "kassette.litestreamSecretName" . }}
+  labels:
+    {{- include "kassette.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  LITESTREAM_ACCESS_KEY_ID: {{ $r.accessKeyId | quote }}
+  LITESTREAM_SECRET_ACCESS_KEY: {{ $r.secretAccessKey | quote }}
+{{- end }}
+{{- end }}

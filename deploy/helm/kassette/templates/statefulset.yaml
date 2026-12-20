@@ -1,0 +1,178 @@
+{{- include "kassette.validate" . }}
+{{- $native := eq (include "kassette.nativeSidecar" .) "true" }}
+{{- $lsSecret := include "kassette.litestreamSecretName" . }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "kassette.fullname" . }}
+  labels:
+    {{- include "kassette.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: {{ include "kassette.fullname" . }}-headless
+  # One pod, one writer: never run old and new side by side.
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "kassette.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kassette.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if not .Values.auth.existingSecret }}
+        checksum/auth: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- if .Values.litestream.enabled }}
+        checksum/litestream: {{ include (print $.Template.BasePath "/litestream.yaml") . | sha256sum }}
+        {{- end }}
+        {{- if .Values.metrics.podAnnotations }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "kassette.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- if .Values.litestream.enabled }}
+      initContainers:
+        {{- if .Values.litestream.restoreIfEmpty }}
+        # Restores the newest backup when the volume has no database yet
+        # (new PVC or lost volume). Does nothing when the file exists or when
+        # there is no backup yet (first install).
+        - name: litestream-restore
+          image: "{{ .Values.litestream.image.repository }}:{{ .Values.litestream.image.tag }}"
+          imagePullPolicy: {{ .Values.litestream.image.pullPolicy }}
+          args: ["restore", "-config", "/etc/litestream.yml", "-if-db-not-exists", "-if-replica-exists", "/data/kassette.db"]
+          {{- with $lsSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.litestream.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: litestream-config, mountPath: /etc/litestream.yml, subPath: litestream.yml }
+            - { name: tmp, mountPath: /tmp }
+        {{- end }}
+        {{- if $native }}
+        - name: litestream
+          {{- include "kassette.litestreamSidecar" (dict "ctx" . "secret" $lsSecret) | nindent 10 }}
+          restartPolicy: Always
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: kassette
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve"]
+          env:
+            - { name: KASSETTE_CONFIG, value: /etc/kassette/config.yaml }
+            - { name: KASSETTE_DATA_DIR, value: /data }
+            - { name: KASSETTE_DB_PATH, value: /data/kassette.db }
+            - { name: KASSETTE_LISTEN, value: ":8080" }
+            {{- with .Values.config.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "kassette.authSecretName" . }}
+          ports:
+            - { name: http, containerPort: 8080, protocol: TCP }
+          startupProbe:
+            # Migrations on a large database can take a while.
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 5
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /etc/kassette, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+        {{- if and .Values.litestream.enabled (not $native) }}
+        - name: litestream
+          {{- include "kassette.litestreamSidecar" (dict "ctx" . "secret" $lsSecret) | nindent 10 }}
+        {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "kassette.fullname" . }}
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.litestream.enabled }}
+        - name: litestream-config
+          configMap:
+            name: {{ include "kassette.fullname" . }}-litestream
+        {{- end }}
+        {{- if .Values.persistence.existingClaim }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  {{- if not .Values.persistence.existingClaim }}
+  # Kept when the release is uninstalled or scaled down (and use a
+  # StorageClass with reclaimPolicy: Retain so the volume outlives the PVC).
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "kassette.selectorLabels" . | nindent 10 }}
+        {{- with .Values.persistence.annotations }}
+        annotations:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      spec:
+        accessModes: [{{ .Values.persistence.accessMode | quote }}]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ if eq . "-" }}""{{ else }}{{ . | quote }}{{ end }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}
+  {{- end }}

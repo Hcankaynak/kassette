@@ -5,6 +5,7 @@ import { api, formatBytes, formatNumber, formatRange, formatTime, type Tape } fr
 import { StatusPill } from "../components/StatusPill";
 import { TapeEditDrawer, useTapeActions } from "./actions";
 import { ActionsMenu } from "../components/ActionsMenu";
+import { ImportDrawer } from "./ImportDrawer";
 
 export function TapesPage() {
   const navigate = useNavigate();
@@ -13,6 +14,7 @@ export function TapesPage() {
   const [params] = useSearchParams();
   const highlight = Number(params.get("highlight") ?? 0);
   const [q, setQ] = useState("");
+  const [importing, setImporting] = useState(false);
   const tapes = useQuery({
     queryKey: ["tapes", q],
     queryFn: () => api.tapes.list(q),
@@ -28,6 +30,9 @@ export function TapesPage() {
         </div>
         <div className="row-inline">
           <input className="search" placeholder="Search tapes…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <button className="btn" onClick={() => setImporting(true)}>
+            Import…
+          </button>
           <button className="btn btn--primary" onClick={() => navigate("/record")}>
             ● Record
           </button>
@@ -102,6 +107,11 @@ export function TapesPage() {
                       items={[
                         { label: "Open", onClick: () => navigate(`/tapes/${t.id}`) },
                         { label: "Rename / tags", onClick: () => setEditing(t) },
+                        {
+                          label: "Export Parquet",
+                          onClick: () => (window.location.href = api.tapes.exportUrl(t.id)),
+                          disabled: t.status === "recording" || t.status === "importing",
+                        },
                         { label: "Duplicate", onClick: () => duplicate.mutate(t), disabled: t.status === "recording" || duplicate.isPending },
                         { label: "Delete…", onClick: () => remove.mutate(t), disabled: t.status === "recording" || remove.isPending, danger: true },
                       ]}
@@ -114,6 +124,7 @@ export function TapesPage() {
         </div>
       )}
       {editing && <TapeEditDrawer tape={editing} onClose={() => setEditing(null)} />}
+      {importing && <ImportDrawer onClose={() => setImporting(false)} />}
     </div>
   );
 }

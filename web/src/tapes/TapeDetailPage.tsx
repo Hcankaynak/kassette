@@ -191,6 +191,15 @@ export function TapeDetailPage() {
           >
             ▶ Play
           </button>
+          {t.status === "recording" || t.status === "importing" ? (
+            <button className="btn" disabled>
+              Export
+            </button>
+          ) : (
+            <a className="btn" href={api.tapes.exportUrl(t.id)} download title="Download as Parquet (readable with DuckDB)">
+              Export
+            </a>
+          )}
           <button className="btn" onClick={() => setEditMeta(true)}>
             Rename / tags
           </button>

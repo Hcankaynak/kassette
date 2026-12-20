@@ -1,0 +1,156 @@
+# Kassette Helm chart values.
+#
+# Kassette keeps everything in one SQLite file on a ReadWriteOnce volume, so it
+# runs as exactly one pod. Back it up with the Litestream sidecar (below).
+
+image:
+  repository: kassette
+  tag: "" # defaults to .Chart.AppVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+# SQLite = single writer. Do not change: the chart refuses any other value.
+replicaCount: 1
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+auth:
+  # Name of a Secret with the keys KASSETTE_SECRET_KEY (required),
+  # KASSETTE_ADMIN_USER and KASSETTE_ADMIN_PASSWORD_HASH. Recommended for
+  # anything beyond a quick try: keeps secrets out of values files.
+  existingSecret: ""
+  # Used only when existingSecret is empty:
+  adminUser: admin
+  adminPasswordHash: "" # bcrypt hash; sign-in arrives with the auth step
+  # 32 random bytes, base64 (openssl rand -base64 32). Encrypts stored Kafka
+  # credentials. Required when existingSecret is empty. Keep it: without it
+  # saved connection passwords cannot be decrypted.
+  secretKey: ""
+
+# Rendered to a ConfigMap mounted at /etc/kassette/config.yaml.
+config:
+  logLevel: info
+  logFormat: json
+  memoryBudgetMB: 2048 # perf dataset budget; keep well below resources.limits.memory
+  allowProdPlay: false # initial value; the UI setting overrides it
+  producerDefaults:
+    compression: lz4
+    lingerMs: 5
+    batchMaxBytes: 1048576
+    maxInflight: 5
+    producers: 4
+  # Extra environment variables for the kassette container (not written to the file).
+  extraEnv: []
+  #  - name: GOMEMLIMIT
+  #    value: 3500MiB
+
+persistence:
+  size: 20Gi
+  # Use a StorageClass with reclaimPolicy: Retain so deleting the release or
+  # the PVC does not delete your tapes. Block storage only: NFS (and other
+  # network file systems) break SQLite locking and are not supported.
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  existingClaim: "" # use an existing PVC instead of the StatefulSet's claim template
+  annotations: {}
+
+# Continuous backup of the SQLite database to S3 / MinIO.
+litestream:
+  enabled: false
+  image:
+    repository: litestream/litestream
+    tag: "0.3.13"
+    pullPolicy: IfNotPresent
+  # Init container: when the volume has no database yet (new PVC, lost
+  # volume), restore the latest copy from the replica before Kassette starts.
+  restoreIfEmpty: true
+  # Run the sidecar as a native sidecar (init container with restartPolicy:
+  # Always) on Kubernetes >= 1.29, so it stops after Kassette and ships the
+  # last writes. "auto" picks it from the cluster version.
+  nativeSidecar: auto # auto | true | false
+  replica:
+    url: s3://kassette-backups/kassette.db
+    endpoint: "" # MinIO / other S3-compatible store, e.g. http://minio.minio:9000
+    region: us-east-1
+    forcePathStyle: true # needed for MinIO
+    skipVerify: false
+    # Secret with LITESTREAM_ACCESS_KEY_ID and LITESTREAM_SECRET_ACCESS_KEY.
+    # Leave empty and set the two keys below to have the chart create one, or
+    # leave all three empty to use the pod's cloud identity (IRSA etc.).
+    existingSecret: ""
+    accessKeyId: ""
+    secretAccessKey: ""
+    syncInterval: 1s
+    retention: 72h
+    snapshotInterval: 24h
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 512Mi }
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  # Live job pages use Server-Sent Events and imports upload large files:
+  # turn proxy buffering off, allow long reads and large bodies. The defaults
+  # are for ingress-nginx; adapt them for other controllers.
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  hosts:
+    - host: kassette.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: kassette-tls
+  #    hosts: [kassette.local]
+
+resources:
+  requests: { cpu: "1", memory: 1Gi }
+  limits: { cpu: "4", memory: 4Gi }
+
+# Running jobs are stopped gracefully on SIGTERM (recordings keep what they
+# have, replays wait for in-flight acks); give them time.
+terminationGracePeriodSeconds: 60
+
+metrics:
+  # Prometheus scrape annotations on the pod (for annotation-based discovery).
+  podAnnotations: true
+  # ServiceMonitor for the Prometheus Operator.
+  serviceMonitor:
+    enabled: false
+    interval: 15s
+    scrapeTimeout: 10s
+    labels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile: { type: RuntimeDefault }
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities: { drop: [ALL] }
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

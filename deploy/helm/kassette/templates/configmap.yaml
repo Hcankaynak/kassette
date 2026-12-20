@@ -1,0 +1,11 @@
+{{- include "kassette.validate" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kassette.fullname" . }}
+  labels:
+    {{- include "kassette.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    # Rendered by the Helm chart from .Values.config.
+    {{- toYaml (omit .Values.config "extraEnv") | nindent 4 }}

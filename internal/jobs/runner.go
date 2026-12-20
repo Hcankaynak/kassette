@@ -39,11 +39,19 @@ var (
 	errInterrupted = errors.New("interrupted: server shutting down")
 )
 
+// Observer sees job lifecycle events (metrics). Calls must not block.
+type Observer interface {
+	JobStarted(j store.Job)
+	JobSample(j store.Job, sample any)
+	JobFinished(j store.Job, summary any)
+}
+
 // Runner owns all running jobs of the process.
 type Runner struct {
 	store store.Store
 	bus   *Bus
 	log   *slog.Logger
+	obs   Observer
 
 	mu      sync.Mutex
 	running map[int64]*handle
@@ -67,6 +75,9 @@ func NewRunner(s store.Store, bus *Bus, log *slog.Logger) *Runner {
 	}
 	return &Runner{store: s, bus: bus, log: log, running: map[int64]*handle{}}
 }
+
+// SetObserver installs o; call before the first Start.
+func (r *Runner) SetObserver(o Observer) { r.obs = o }
 
 // Bus returns the event bus.
 func (r *Runner) Bus() *Bus { return r.bus }
@@ -124,6 +135,9 @@ func (r *Runner) Start(spec Spec, fn Func) (store.Job, error) {
 		return j, err
 	}
 	r.publishStatus(j)
+	if r.obs != nil {
+		r.obs.JobStarted(j)
+	}
 	r.log.Info("job started", "id", j.ID, "type", j.Type, "by", j.CreatedBy)
 
 	go r.run(ctx, j, h, fn)
@@ -132,7 +146,7 @@ func (r *Runner) Start(spec Spec, fn Func) (store.Job, error) {
 
 func (r *Runner) run(ctx context.Context, j store.Job, h *handle, fn Func) {
 	defer r.finishBookkeeping(j.ID, h)
-	c := &Control{runner: r, jobID: j.ID, stopping: h.stopping}
+	c := &Control{runner: r, jobID: j.ID, job: j, stopping: h.stopping}
 
 	var (
 		summary any
@@ -182,6 +196,9 @@ func (r *Runner) run(ctx context.Context, j store.Job, h *handle, fn Func) {
 		final.Status = status
 	}
 	r.publishStatus(final)
+	if r.obs != nil {
+		r.obs.JobFinished(final, summary)
+	}
 	r.log.Info("job finished", "id", j.ID, "type", j.Type, "status", status, "err", errMsg)
 }
 
@@ -297,6 +314,7 @@ func (r *Runner) Shutdown(ctx context.Context) error {
 type Control struct {
 	runner   *Runner
 	jobID    int64
+	job      store.Job // as started (for the observer)
 	stopping chan struct{}
 }
 
@@ -324,6 +342,9 @@ func (c *Control) Sample(t time.Time, sample any) {
 	}
 	if c.runner.bus != nil {
 		c.runner.bus.Publish(Event{JobID: c.jobID, Type: EventSample, Data: json.RawMessage(b)})
+	}
+	if c.runner.obs != nil {
+		c.runner.obs.JobSample(c.job, sample)
 	}
 }
 

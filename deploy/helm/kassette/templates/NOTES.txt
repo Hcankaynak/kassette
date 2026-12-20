@@ -1,0 +1,23 @@
+Kassette is starting ({{ include "kassette.fullname" . }}, one pod, data on PVC "data-{{ include "kassette.fullname" . }}-0").
+
+{{- if .Values.ingress.enabled }}
+Open:
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}/
+{{- end }}
+{{- else }}
+Open it with a port-forward:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "kassette.fullname" . }} 8080:{{ .Values.service.port }}
+  open http://localhost:8080
+{{- end }}
+
+Health:  /healthz  /readyz      Metrics: /metrics (Prometheus)
+{{- if .Values.litestream.enabled }}
+
+Backups: Litestream replicates /data/kassette.db to {{ .Values.litestream.replica.url }}
+  kubectl -n {{ .Release.Namespace }} logs {{ include "kassette.fullname" . }}-0 -c litestream
+{{- else }}
+
+Backups are OFF. Enable litestream.* to replicate the database to S3/MinIO,
+and use a StorageClass with reclaimPolicy: Retain.
+{{- end }}

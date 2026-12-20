@@ -55,7 +55,7 @@ kassette/
 ├── deploy/
 │   ├── helm/kassette/       # Helm chart
 │   ├── manifests/           # plain YAML rendered from the chart (make manifests)
-│   └── compose/             # docker-compose.yml: Kafka (KRaft), MinIO, Kassette, datagen
+│   └── compose/             # docker-compose.yml: Kafka (KRaft), Kassette, datagen; profile "backup": S3 (RustFS) + Litestream
 ├── docs/                    # design.md, kubernetes.md, backup-restore.md, screenshots
 ├── Dockerfile
 └── Makefile
@@ -492,6 +492,28 @@ affinity: {}
 - **Record.** `kgo.ConsumePartitions` (no group, no commits). Start offsets from
   `ListOffsetsAfterMilli` for time windows; per-partition end offsets are captured at
   start for "to" bounds so the recording terminates.
+
+- **Export / import (Parquet).** `internal/parquetio`: one row per message (`seq, topic,
+  partition, offset, timestamp(ms), key?, value?, headers list<{key, value?}>`), zstd,
+  50k-row row groups, tape details in `kassette.*` key/value metadata (format version 1).
+  Null and empty bytes stay distinct, including header values. Mixtapes export in play order
+  (the merge), so the imported tape plays the same way. A download is an export job; closing
+  it cancels the job. Uploads are spooled to `<data>/tmp` (Parquet is read from the footer,
+  so it needs random access) and removed when the job ends; leftovers are cleaned on start.
+  Import accepts any file with `topic, partition, timestamp, key, value`; partition counts
+  come from the metadata or from the data. Stopping an import keeps the rows read so far as
+  an `incomplete` tape.
+- **Metrics.** `internal/metrics` is a `jobs.Observer`: job samples and summaries carry
+  cumulative counts, and the observer adds only the growth to Prometheus counters
+  (`kassette_messages_total{direction}`, bytes, replay errors), so samples followed by the
+  summary are not double-counted. DB and disk sizes are read when Prometheus scrapes.
+- **Deployment.** The Helm chart follows §5. Additions: `litestream.nativeSidecar` (auto on
+  Kubernetes ≥ 1.29, so the sidecar outlives Kassette on shutdown),
+  `persistentVolumeClaimRetentionPolicy: Retain`, guards for replicaCount, the secret key
+  and RWX access modes. Plain manifests in `deploy/manifests` are rendered from the chart.
+  MinIO stopped publishing community images, so the local compose stack uses RustFS (an
+  S3-compatible store) for the backup profile; nothing in Kassette or Litestream is specific
+  to it.
 
 ---
 

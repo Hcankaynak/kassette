@@ -75,6 +75,10 @@ export function JobsPage() {
                         <span>
                           ▶ {j.summary?.source?.name ?? (j.tape_id ? `tape #${j.tape_id}` : `mixtape #${j.mixtape_id}`)}
                         </span>
+                      ) : j.type === "export" ? (
+                        <span>⇩ {j.summary?.name ?? (j.tape_id ? `tape #${j.tape_id}` : `mixtape #${j.mixtape_id}`)}</span>
+                      ) : j.type === "import" ? (
+                        <span>⇧ {j.summary?.tape_name ?? j.params?.name ?? j.params?.file_name ?? "—"}</span>
                       ) : (
                         (j.params?.name ?? "—")
                       )}
@@ -84,7 +88,9 @@ export function JobsPage() {
                         ? formatNumber(j.summary.records)
                         : j.summary?.acked !== undefined
                           ? formatNumber(j.summary.acked)
-                          : "—"}
+                          : j.summary?.rows !== undefined
+                            ? formatNumber(j.summary.rows)
+                            : "—"}
                     </td>
                     <td className="small">{formatTime(j.started_at)}</td>
                     <td className="small">{terminalStatuses.includes(j.status) ? formatDuration(dur) : "running"}</td>

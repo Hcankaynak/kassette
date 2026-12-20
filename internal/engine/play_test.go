@@ -32,7 +32,9 @@ func (c *playCtl) SetTapeID(int64)           {}
 func (c *playCtl) Sample(_ time.Time, s any) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.samples = append(c.samples, s.(PlaySample))
+	if ps, ok := s.(PlaySample); ok {
+		c.samples = append(c.samples, ps)
+	}
 }
 func (c *playCtl) Logf(level, format string, args ...any) {
 	c.mu.Lock()

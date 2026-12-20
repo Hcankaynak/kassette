@@ -1,0 +1,9 @@
+apiVersion: v2
+name: kassette
+description: Record and replay Kafka topics (tapes), and load-test clusters with them.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.25.0-0"
+keywords: [kafka, replay, testing, load-testing]
+home: https://github.com/kassette/kassette

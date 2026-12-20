@@ -1,0 +1,13 @@
+# Litestream config for the local "backup" profile: replicate the Kassette
+# database to the local S3 bucket "kassette-backups".
+addr: ":9090"
+dbs:
+  - path: /data/kassette.db
+    replicas:
+      - url: s3://kassette-backups/kassette.db
+        endpoint: http://s3:9000
+        region: us-east-1
+        force-path-style: true
+        sync-interval: 1s
+        retention: 72h
+        snapshot-interval: 1h

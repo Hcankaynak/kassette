@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"kassette/internal/api"
 	"kassette/internal/config"
 	"kassette/internal/jobs"
+	"kassette/internal/metrics"
 	"kassette/internal/secrets"
 	"kassette/internal/store/sqlite"
 	"kassette/internal/web"
@@ -35,6 +37,8 @@ Commands:
   serve        Run the web app (default listen :8080)
   record       Record topics into a tape (CLI, no web UI needed)
   play         Replay a tape or mixtape into a cluster (CLI)
+  export       Write a tape or mixtape to a Parquet file
+  import       Create a tape from a Parquet file
   healthcheck  Exit 0 if the local server's /healthz answers (for Docker HEALTHCHECK)
   version      Print the version
 
@@ -54,6 +58,10 @@ func main() {
 		err = record(os.Args[2:])
 	case "play":
 		err = play(os.Args[2:])
+	case "export":
+		err = export(os.Args[2:])
+	case "import":
+		err = importCmd(os.Args[2:])
 	case "healthcheck":
 		err = healthcheck(os.Args[2:])
 	case "version", "--version", "-v":
@@ -140,11 +148,15 @@ func serve(args []string) error {
 	}()
 
 	runner := jobs.NewRunner(db, jobs.NewBus(), log)
+	mets := metrics.New(version, db.Stats)
+	runner.SetObserver(mets)
 	if err := runner.Recover(ctx); err != nil {
 		return err
 	}
 
-	srv := api.New(api.Options{Store: db, Log: log, Static: web.Handler(), Runner: runner, Version: version})
+	tmpDir := filepath.Join(cfg.DataDir, "tmp")
+	api.CleanTempDir(tmpDir)
+	srv := api.New(api.Options{Store: db, Log: log, Static: web.Handler(), Runner: runner, Version: version, TempDir: tmpDir, Metrics: mets.Handler()})
 	// Request contexts derive from baseCtx so long-lived SSE streams end on shutdown.
 	baseCtx, cancelBase := context.WithCancel(context.Background())
 	defer cancelBase()

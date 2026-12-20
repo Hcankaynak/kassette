@@ -1,8 +1,15 @@
 # Local development stack: single-node Kafka (KRaft), Kassette and a sample
-# data generator producing gw.quotes / gw.orders / gw.trades. MinIO comes later.
+# data generator producing gw.quotes / gw.orders / gw.trades.
 #
 #   docker compose -f deploy/compose/docker-compose.yml up -d --build
 #   open http://localhost:8080
+#
+# Backups (profile "backup"): an S3-compatible store (RustFS) plus a Litestream
+# sidecar that replicates the database continuously, and restores it into an
+# empty volume on start:
+#
+#   docker compose -f deploy/compose/docker-compose.yml --profile backup up -d --build
+#   open http://localhost:9001   (S3 console, kassette / kassette-dev-secret)
 #
 # Kafka listeners:
 #   kafka:19092     from other containers (use this in the Kassette UI)
@@ -55,6 +62,10 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
+      # Only with --profile backup: start after a possible restore.
+      litestream-restore:
+        condition: service_completed_successfully
+        required: false
 
   datagen:
     build:
@@ -70,6 +81,74 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # ---- profile "backup" ----------------------------------------------------
+  # S3-compatible store for local backups. MinIO no longer publishes
+  # community images, so the local stack uses RustFS (Apache-2.0, speaks the
+  # same S3 API); in production point Litestream at S3, MinIO or any S3 store.
+  s3:
+    image: rustfs/rustfs:1.1.0
+    container_name: kassette-s3
+    profiles: [backup]
+    ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # web console
+    environment:
+      RUSTFS_ACCESS_KEY: kassette
+      RUSTFS_SECRET_KEY: kassette-dev-secret
+      RUSTFS_CONSOLE_ENABLE: "true"
+    volumes:
+      - s3-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:9000/health || curl -fsS http://localhost:9000/health >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  s3-init:
+    image: amazon/aws-cli:2.27.0
+    container_name: kassette-s3-init
+    profiles: [backup]
+    entrypoint: ["sh", "-c", "aws --endpoint-url http://s3:9000 s3api head-bucket --bucket kassette-backups 2>/dev/null || aws --endpoint-url http://s3:9000 s3 mb s3://kassette-backups"]
+    environment:
+      AWS_ACCESS_KEY_ID: kassette
+      AWS_SECRET_ACCESS_KEY: kassette-dev-secret
+      AWS_DEFAULT_REGION: us-east-1
+    depends_on:
+      s3:
+        condition: service_healthy
+
+  # Same order as the Kubernetes pod: restore (if the volume is empty), then
+  # Kassette and the replicating sidecar share the data volume.
+  litestream-restore:
+    image: litestream/litestream:0.3.13
+    container_name: kassette-litestream-restore
+    profiles: [backup]
+    user: "65532:65532"
+    command: ["restore", "-config", "/etc/litestream.yml", "-if-db-not-exists", "-if-replica-exists", "/data/kassette.db"]
+    environment: &litestream-env
+      LITESTREAM_ACCESS_KEY_ID: kassette
+      LITESTREAM_SECRET_ACCESS_KEY: kassette-dev-secret
+    volumes: &litestream-volumes
+      - kassette-data:/data
+      - ./litestream.yml:/etc/litestream.yml:ro
+    depends_on:
+      s3-init:
+        condition: service_completed_successfully
+
+  litestream:
+    image: litestream/litestream:0.3.13
+    container_name: kassette-litestream
+    profiles: [backup]
+    user: "65532:65532"
+    command: ["replicate", "-config", "/etc/litestream.yml"]
+    environment: *litestream-env
+    volumes: *litestream-volumes
+    depends_on:
+      litestream-restore:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   kafka-data:
   kassette-data:
+  s3-data:

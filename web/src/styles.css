@@ -53,6 +53,7 @@ h2 { font-size: 17px; margin: 0; }
 
 /* Buttons */
 .btn { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; white-space: nowrap; }
+a.btn { display: inline-block; text-decoration: none; }
 .btn:hover:not(:disabled) { border-color: #c9c6bf; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .btn--primary { background: var(--primary); color: #fff; border-color: var(--primary); }

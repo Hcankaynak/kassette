@@ -17,6 +17,7 @@ import { StatusPill } from "../components/StatusPill";
 import { useJobStream } from "../hooks/jobs";
 import { ActivityLog, Tile, useNow } from "./common";
 import { PlayJobView } from "./PlayJobView";
+import { TransferJobView } from "./TransferJobView";
 
 const stoppedByText: Record<string, string> = {
   end: "reached the end of every partition",
@@ -40,6 +41,7 @@ export function JobPage() {
 
   if (error && !job) return <div className="alert alert--error">{error}</div>;
   if (!job) return <div className="empty">Loading job…</div>;
+  if (job.type === "export" || job.type === "import") return <TransferJobView job={job} samples={samples} logs={logs} />;
   if (job.type === "play") return <PlayJobView job={job} samples={samples} logs={logs} conn={conns.data?.find((c) => c.id === job.connection_id)} />;
 
   const p = job.params as RecordParams;

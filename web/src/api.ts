@@ -364,6 +364,39 @@ export interface MetricSample<S = any> {
   sample: S;
 }
 
+export interface TransferSample {
+  elapsed_ms: number;
+  rows: number;
+  total: number;
+  bytes: number;
+  rate: number;
+}
+
+export interface ExportSummary {
+  kind: "tape" | "mixtape";
+  name: string;
+  rows: number;
+  file_bytes: number;
+  duration_ms: number;
+}
+
+export interface ImportParams {
+  name?: string;
+  description?: string;
+  tags?: string[];
+  file_name?: string;
+}
+
+export interface ImportSummary {
+  tape_id: number;
+  tape_name: string;
+  rows: number;
+  bytes: number;
+  topics: Record<string, number>;
+  stopped_by: "end" | "user" | "cancelled" | "error";
+  duration_ms: number;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -397,6 +430,35 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+/** Uploads a Parquet file; onProgress gets 0..1 while the bytes go up. */
+function uploadImport(file: File, meta: { name: string; description: string; tags: string }, onProgress?: (f: number) => void) {
+  return new Promise<Job<ImportParams, ImportSummary>>((resolve, reject) => {
+    const fd = new FormData();
+    if (meta.name.trim()) fd.append("name", meta.name.trim());
+    if (meta.description.trim()) fd.append("description", meta.description.trim());
+    if (meta.tags.trim()) fd.append("tags", meta.tags);
+    fd.append("file", file);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/v1/tapes/import");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.onerror = () => reject(new ApiError(0, "network", "upload failed: the connection was lost"));
+    xhr.onload = () => {
+      let data: any;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        /* non-JSON */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else {
+        const e = data?.error;
+        reject(new ApiError(xhr.status, e?.code ?? "http", e?.message ?? (xhr.responseText || xhr.statusText), e?.details?.field));
+      }
+    };
+    xhr.send(fd);
+  });
+}
+
 export const api = {
   connections: {
     list: () => request<{ items: Connection[] }>("GET", "/connections").then((r) => r.items),
@@ -420,6 +482,8 @@ export const api = {
       request<Tape>("PATCH", `/tapes/${id}`, u),
     remove: (id: number, force = false) => request<void>("DELETE", `/tapes/${id}${force ? "?force=true" : ""}`),
     duplicate: (id: number, name = "") => request<Tape>("POST", `/tapes/${id}/duplicate`, { name }),
+    exportUrl: (id: number) => `/api/v1/tapes/${id}/export.parquet`,
+    import: uploadImport,
     messages: (id: number, f: MessageFilter, cursor?: string, limit = 200) => {
       const p = filterParams(f);
       if (cursor) p.set("cursor", cursor);
@@ -438,6 +502,7 @@ export const api = {
     create: (m: MixtapeInput) => request<Mixtape>("POST", "/mixtapes", m),
     update: (id: number, m: MixtapeInput) => request<Mixtape>("PUT", `/mixtapes/${id}`, m),
     remove: (id: number) => request<void>("DELETE", `/mixtapes/${id}`),
+    exportUrl: (id: number) => `/api/v1/mixtapes/${id}/export.parquet`,
     addParts: (id: number, parts: MixtapePart[]) => request<Mixtape>("POST", `/mixtapes/${id}/parts`, { parts }),
     count: (parts: MixtapePart[]) =>
       request<{ count: number }>("POST", "/mixtapes/count", { parts }).then((r) => r.count),

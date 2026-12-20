@@ -179,6 +179,9 @@ export function MixtapePage() {
           <button className="btn btn--primary" onClick={() => navigate(`/play?mixtape=${m.id}`)}>
             ▶ Play
           </button>
+          <a className="btn" href={api.mixtapes.exportUrl(m.id)} download title="Download in play order as Parquet">
+            Export
+          </a>
           <button className="btn" onClick={() => setEditing(true)}>
             Edit
           </button>
