@@ -2,8 +2,11 @@
 # Kassette: multi-stage build. Node builds the frontend, Go embeds it into one
 # static binary, the final image is distroless, non-root, listening on 8080.
 
+# The web and build stages run on the build machine's platform and
+# cross-compile, so multi-arch builds need no emulation for npm or go.
+
 # ---- frontend ----
-FROM node:22-alpine AS web
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -12,7 +15,7 @@ COPY web/ ./
 RUN mkdir -p ../internal/web/dist && npm run build
 
 # ---- backend ----
-FROM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY go.mod go.sum ./
@@ -21,8 +24,10 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 COPY --from=web /src/internal/web/dist/ internal/web/dist/
 ARG VERSION=dev
-RUN go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/kassette ./cmd/kassette \
- && go build -trimpath -ldflags "-s -w" -o /out/datagen ./cmd/datagen
+ARG TARGETOS=linux
+ARG TARGETARCH
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/kassette ./cmd/kassette \
+ && GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /out/datagen ./cmd/datagen
 # Data directory owned by the distroless nonroot user (65532), so a fresh
 # named volume mounted at /data inherits the right ownership.
 RUN mkdir -p /out/data && chown 65532:65532 /out/data

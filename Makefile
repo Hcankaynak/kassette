@@ -4,7 +4,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 BIN := bin/kassette
 
 .PHONY: help build web go test test-go test-integration test-web lint run dev docker up up-backup down logs \
-	kafka-up kafka-down helm-lint manifests release
+	kafka-up kafka-down up-latest down-latest helm-lint manifests release
 
 help:
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /|/' | awk -F'|' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -58,6 +58,13 @@ up: ## local stack: Kafka + Kassette + sample data
 # Local stack plus S3 (RustFS) and Litestream: continuous backup + restore.
 up-backup: ## local stack with S3 + Litestream backups
 	$(COMPOSE) --profile backup up -d --build --wait
+
+# Published image (ghcr.io/hcankaynak/kassette:latest) + Kafka; needs KASSETTE_SECRET_KEY.
+up-latest: ## Kafka + the latest published image (no local build)
+	docker compose -f deploy/compose/docker-compose.latest.yml up -d --wait
+
+down-latest: ## stop the published-image stack (volumes are kept)
+	docker compose -f deploy/compose/docker-compose.latest.yml down
 
 down: ## stop the local stack (volumes are kept)
 	$(COMPOSE) --profile backup down

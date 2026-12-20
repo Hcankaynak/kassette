@@ -36,6 +36,18 @@ open http://localhost:8080
 With backups: `make up-backup` adds a local S3 store and a Litestream sidecar
 (see [docs/backup-restore.md](docs/backup-restore.md)).
 
+## Run the published image
+
+Every push to `main` publishes `ghcr.io/hcankaynak/kassette:latest` (linux/amd64 and arm64).
+
+```bash
+export KASSETTE_SECRET_KEY="$(openssl rand -base64 32)"   # keep it: it encrypts saved Kafka passwords
+make up-latest     # Kafka + the latest image, nothing built locally
+open http://localhost:8080
+```
+
+Or without Kafka: `docker run -p 8080:8080 -e KASSETTE_SECRET_KEY=... -v kassette-data:/data ghcr.io/hcankaynak/kassette:latest`.
+
 ## Quick start (binary)
 
 ```bash
