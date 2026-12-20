@@ -176,7 +176,7 @@ export function MixtapePage() {
           {m.description && <p className="muted">{m.description}</p>}
         </div>
         <div className="row-inline">
-          <button className="btn" disabled title="Play arrives in the next build step">
+          <button className="btn btn--primary" onClick={() => navigate(`/play?mixtape=${m.id}`)}>
             ▶ Play
           </button>
           <button className="btn" onClick={() => setEditing(true)}>

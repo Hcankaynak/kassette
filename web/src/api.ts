@@ -242,6 +242,123 @@ export interface RecordSummary {
   duration_ms: number;
 }
 
+export type Partitioning = "keep" | "key";
+export type TimestampMode = "original" | "shift" | "send_time";
+export const compressions = ["none", "gzip", "snappy", "lz4", "zstd"] as const;
+export type Compression = (typeof compressions)[number];
+
+export interface SourceRef {
+  tape_id?: number;
+  mixtape_id?: number;
+}
+
+export interface PlayParams {
+  source: SourceRef;
+  connection_id: number;
+  topic_map?: Record<string, string>;
+  speed?: number;
+  max_speed?: boolean;
+  loops?: number;
+  loop_forever?: boolean;
+  loop_gap_ms?: number;
+  partitioning?: Partitioning;
+  timestamps?: TimestampMode;
+  compression?: Compression;
+}
+
+export interface SourceTopic {
+  topic: string;
+  partitions: number; // highest source partition used + 1
+  count: number;
+}
+
+export interface PlaySource {
+  ref: SourceRef;
+  kind: "tape" | "mixtape";
+  name: string;
+  count: number;
+  ts_min_ms: number;
+  ts_max_ms: number;
+  topics: SourceTopic[];
+}
+
+export interface TopicCheck {
+  source: string;
+  target: string;
+  messages: number;
+  source_partitions: number;
+  target_partitions: number; // -1 = missing
+  problem?: string;
+}
+
+export interface Preflight {
+  topics: TopicCheck[];
+  ok: boolean;
+  warnings?: string[];
+}
+
+export interface DryRunMessage {
+  loop: number;
+  tape_id: number;
+  seq: number;
+  source_topic: string;
+  source_partition: number;
+  topic: string;
+  partition: number | null;
+  timestamp_ms: number;
+  send_offset_ms: number;
+  key: string | null; // base64
+  value: string | null; // base64
+  headers: Header[] | null;
+}
+
+export interface DryRun {
+  source: PlaySource;
+  preflight: Preflight;
+  messages: DryRunMessage[];
+  loop_duration_ms: number;
+}
+
+export interface Latency {
+  p50_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+}
+
+export interface PlaySample {
+  elapsed_ms: number;
+  sent: number;
+  acked: number;
+  errors: number;
+  bytes: number;
+  rate: number;
+  byte_rate: number;
+  latency: Latency;
+  loop: number;
+  loops: number; // 0 = until stopped
+  loop_sent: number;
+  loop_total: number;
+  behind_ms: number;
+  wait_ms: number;
+  topics: Record<string, number>;
+}
+
+export interface PlaySummary {
+  source: PlaySource;
+  target: string;
+  sent: number;
+  acked: number;
+  errors: number;
+  bytes: number;
+  loops_completed: number;
+  stopped_by: string;
+  duration_ms: number;
+  latency: Latency;
+  max_behind_ms: number;
+  topics: Record<string, number>;
+  first_error?: string;
+}
+
 export interface MetricSample<S = any> {
   t: number;
   sample: S;
@@ -340,6 +457,13 @@ export const api = {
     metrics: <S,>(id: number, since = 0) =>
       request<{ items: MetricSample<S>[] }>("GET", `/jobs/${id}/metrics?since=${since}`).then((r) => r.items),
     record: (p: RecordParams) => request<Job<RecordParams>>("POST", "/jobs/record", p),
+    play: (p: PlayParams) => request<Job<PlayParams>>("POST", "/jobs/play", p),
+    dryRun: (p: PlayParams, n = 20) => request<DryRun>("POST", "/jobs/play/dry-run", { ...p, n }),
+    playSource: (ref: SourceRef) =>
+      request<PlaySource>(
+        "GET",
+        `/jobs/play/source?${new URLSearchParams(ref.tape_id ? { tape_id: String(ref.tape_id) } : { mixtape_id: String(ref.mixtape_id) })}`,
+      ),
     stop: (id: number) => request<void>("POST", `/jobs/${id}/stop`),
     cancel: (id: number) => request<void>("POST", `/jobs/${id}/cancel`),
     stopAll: () => request<{ cancelled: number }>("POST", "/jobs/stop-all"),

@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -16,6 +15,8 @@ import { EnvBadge } from "../components/EnvBadge";
 import { Sparkline } from "../components/Sparkline";
 import { StatusPill } from "../components/StatusPill";
 import { useJobStream } from "../hooks/jobs";
+import { ActivityLog, Tile, useNow } from "./common";
+import { PlayJobView } from "./PlayJobView";
 
 const stoppedByText: Record<string, string> = {
   end: "reached the end of every partition",
@@ -27,29 +28,9 @@ const stoppedByText: Record<string, string> = {
   error: "stopped by an error; messages recorded so far were kept",
 };
 
-function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="tile">
-      <div className="tile-label">{label}</div>
-      <div className="tile-value">{value}</div>
-      {sub && <div className="tile-sub">{sub}</div>}
-    </div>
-  );
-}
-
-function useNow(active: boolean) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!active) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [active]);
-  return now;
-}
-
 export function JobPage() {
   const id = Number(useParams().id);
-  const { job, samples, logs, error } = useJobStream<RecordSample>(id);
+  const { job, samples, logs, error } = useJobStream<any>(id);
   const conns = useQuery({ queryKey: ["connections"], queryFn: api.connections.list });
   const stop = useMutation({ mutationFn: () => api.jobs.stop(id) });
   const cancel = useMutation({ mutationFn: () => api.jobs.cancel(id) });
@@ -59,10 +40,11 @@ export function JobPage() {
 
   if (error && !job) return <div className="alert alert--error">{error}</div>;
   if (!job) return <div className="empty">Loading job…</div>;
+  if (job.type === "play") return <PlayJobView job={job} samples={samples} logs={logs} conn={conns.data?.find((c) => c.id === job.connection_id)} />;
 
   const p = job.params as RecordParams;
   const summary = job.summary as RecordSummary | undefined;
-  const last = samples.at(-1)?.sample;
+  const last = samples.at(-1)?.sample as RecordSample | undefined;
   const conn = conns.data?.find((c) => c.id === job.connection_id);
   const elapsed = job.started_at
     ? (job.finished_at ? new Date(job.finished_at).getTime() : now) - new Date(job.started_at).getTime()
@@ -156,7 +138,7 @@ export function JobPage() {
 
       <section className="card">
         <h2 className="card-title">Messages per second</h2>
-        <Sparkline values={samples.map((s) => s.sample.rate)} label="messages per second" />
+        <Sparkline values={samples.map((s) => (s.sample as RecordSample).rate)} label="messages per second" />
       </section>
 
       <section className="card">
@@ -192,20 +174,7 @@ export function JobPage() {
       </section>
 
       <div className="row2 row2--top">
-        <section className="card">
-          <h2 className="card-title">Activity</h2>
-          {logs.length === 0 ? (
-            <div className="muted small">Events appear here while the page is open.</div>
-          ) : (
-            <ul className="log">
-              {logs.map((l, i) => (
-                <li key={i} className={`log-${l.level}`}>
-                  <span className="muted">{formatTime(l.t).slice(11)}</span> {l.msg}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <ActivityLog logs={logs} />
         <section className="card">
           <h2 className="card-title">Settings</h2>
           <dl className="kv">

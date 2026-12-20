@@ -56,6 +56,22 @@ func (c *cliControl) Sample(_ time.Time, s any) {
 	if c.quiet {
 		return
 	}
+	if ps, ok := s.(engine.PlaySample); ok {
+		loop := fmt.Sprintf("loop %d/%d", ps.Loop, ps.Loops)
+		if ps.Loops == 0 {
+			loop = fmt.Sprintf("loop %d", ps.Loop)
+		}
+		extra := ""
+		switch {
+		case ps.WaitMs >= 1000:
+			extra = fmt.Sprintf("  next in %s", (time.Duration(ps.WaitMs) * time.Millisecond).Round(time.Second))
+		case ps.BehindMs >= 1000:
+			extra = fmt.Sprintf("  %s behind schedule", (time.Duration(ps.BehindMs) * time.Millisecond).Round(100*time.Millisecond))
+		}
+		fmt.Fprintf(os.Stderr, "\r\033[K%6.0fs  %s  %d/%d  %d acked  %d errors  %.0f msg/s  p99 %.1f ms%s",
+			float64(ps.ElapsedMs)/1000, loop, ps.LoopSent, ps.LoopTotal, ps.Acked, ps.Errors, ps.Rate, ps.Latency.P99, extra)
+		return
+	}
 	if rs, ok := s.(engine.RecordSample); ok {
 		parts := fmt.Sprintf("%d/%d partitions done", rs.PartitionsDone, rs.PartitionsTotal)
 		if !rs.Bounded {

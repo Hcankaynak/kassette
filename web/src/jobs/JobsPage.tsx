@@ -18,9 +18,14 @@ export function JobsPage() {
           <h1>Jobs</h1>
           <p className="muted">Recordings, replays and load tests: running and past.</p>
         </div>
-        <button className="btn btn--primary" onClick={() => navigate("/record")}>
-          ● New recording
-        </button>
+        <div className="row-inline">
+          <button className="btn" onClick={() => navigate("/play")}>
+            ▶ New replay
+          </button>
+          <button className="btn btn--primary" onClick={() => navigate("/record")}>
+            ● New recording
+          </button>
+        </div>
       </div>
       {jobs.error && <div className="alert alert--error">{jobs.error.message}</div>}
       {jobs.data?.length === 0 ? (
@@ -34,7 +39,7 @@ export function JobsPage() {
                 <th>Type</th>
                 <th>Status</th>
                 <th>Connection</th>
-                <th>Tape</th>
+                <th>Tape / source</th>
                 <th className="num">Messages</th>
                 <th>Started</th>
                 <th>Duration</th>
@@ -65,8 +70,22 @@ export function JobsPage() {
                         <span className="muted">—</span>
                       )}
                     </td>
-                    <td>{j.params?.name ?? "—"}</td>
-                    <td className="num">{j.summary?.records !== undefined ? formatNumber(j.summary.records) : "—"}</td>
+                    <td>
+                      {j.type === "play" ? (
+                        <span>
+                          ▶ {j.summary?.source?.name ?? (j.tape_id ? `tape #${j.tape_id}` : `mixtape #${j.mixtape_id}`)}
+                        </span>
+                      ) : (
+                        (j.params?.name ?? "—")
+                      )}
+                    </td>
+                    <td className="num">
+                      {j.summary?.records !== undefined
+                        ? formatNumber(j.summary.records)
+                        : j.summary?.acked !== undefined
+                          ? formatNumber(j.summary.acked)
+                          : "—"}
+                    </td>
                     <td className="small">{formatTime(j.started_at)}</td>
                     <td className="small">{terminalStatuses.includes(j.status) ? formatDuration(dur) : "running"}</td>
                   </tr>

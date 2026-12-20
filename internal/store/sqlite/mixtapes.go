@@ -180,10 +180,8 @@ func (r mixtapeRepo) Delete(ctx context.Context, id int64) error {
 }
 
 func (r mixtapeRepo) Count(ctx context.Context, parts []store.MixtapePart) (int64, error) {
-	for i := range parts {
-		if err := parts[i].Filter.Validate(); err != nil {
-			return 0, err
-		}
+	if err := validateParts(parts); err != nil {
+		return 0, err
 	}
 	cond, args := partsSQL(parts)
 	var n int64
@@ -207,6 +205,62 @@ func (r mixtapeRepo) Messages(ctx context.Context, id int64, after *store.Mixtap
 	}
 	q += ` ORDER BY timestamp_ms, tape_id, seq LIMIT ?`
 	rows, err := r.db.r.QueryContext(ctx, q, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	return scanMessages(rows)
+}
+
+func validateParts(parts []store.MixtapePart) error {
+	for i := range parts {
+		if err := parts[i].Filter.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r mixtapeRepo) Streams(ctx context.Context, parts []store.MixtapePart) ([]store.Stream, error) {
+	if err := validateParts(parts); err != nil {
+		return nil, err
+	}
+	cond, args := partsSQL(parts)
+	rows, err := r.db.r.QueryContext(ctx, `SELECT tape_id, topic, partition, COUNT(*), MIN(timestamp_ms), MAX(timestamp_ms)
+		FROM messages WHERE `+cond+` GROUP BY tape_id, topic, partition ORDER BY tape_id, topic, partition`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.Stream{}
+	for rows.Next() {
+		var s store.Stream
+		if err := rows.Scan(&s.TapeID, &s.Topic, &s.Partition, &s.Count, &s.TsMinMs, &s.TsMaxMs); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (r mixtapeRepo) StreamMessages(ctx context.Context, parts []store.MixtapePart, k store.StreamKey, afterSeq int64, limit int) ([]store.Message, error) {
+	if err := validateParts(parts); err != nil {
+		return nil, err
+	}
+	var mine []store.MixtapePart
+	for _, p := range parts {
+		if p.TapeID == k.TapeID {
+			mine = append(mine, p)
+		}
+	}
+	if limit <= 0 || limit > 10000 {
+		limit = 1000
+	}
+	cond, args := partsSQL(mine)
+	// Served by messages_tape_topic (tape_id, topic, partition, seq).
+	q := `SELECT ` + msgCols + ` FROM messages WHERE tape_id = ? AND topic = ? AND partition = ? AND seq > ? AND ` +
+		cond + ` ORDER BY seq LIMIT ?`
+	all := append([]any{k.TapeID, k.Topic, k.Partition, afterSeq}, args...)
+	rows, err := r.db.r.QueryContext(ctx, q, append(all, limit)...)
 	if err != nil {
 		return nil, err
 	}

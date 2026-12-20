@@ -184,6 +184,13 @@ export function TapeDetailPage() {
           )}
         </div>
         <div className="row-inline">
+          <button
+            className="btn btn--primary"
+            disabled={t.status === "recording" || t.status === "importing" || t.record_count === 0}
+            onClick={() => navigate(`/play?tape=${t.id}`)}
+          >
+            ▶ Play
+          </button>
           <button className="btn" onClick={() => setEditMeta(true)}>
             Rename / tags
           </button>

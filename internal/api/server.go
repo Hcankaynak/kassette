@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"kassette/internal/engine"
 	"kassette/internal/jobs"
 	"kassette/internal/kafkax"
 	"kassette/internal/secrets"
@@ -40,6 +41,8 @@ type Options struct {
 	Static       http.Handler // SPA handler; nil = none
 	AdminFactory AdminFactory
 	Runner       *jobs.Runner
+	// Player is the template for replays (tests inject fakes); nil = Kafka.
+	Player       *engine.Player
 	Version      string
 	KafkaTimeout time.Duration // per admin call; default 15s
 }
@@ -102,6 +105,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET "+v1+"/mixtapes/{id}/messages", s.mixtapeMessages)
 
 	m.HandleFunc("POST "+v1+"/jobs/record", s.startRecord)
+	m.HandleFunc("POST "+v1+"/jobs/play", s.startPlay)
+	m.HandleFunc("POST "+v1+"/jobs/play/dry-run", s.playDryRun)
+	m.HandleFunc("GET "+v1+"/jobs/play/source", s.playSource)
 	m.HandleFunc("POST "+v1+"/jobs/stop-all", s.stopAllJobs)
 	m.HandleFunc("GET "+v1+"/jobs", s.listJobs)
 	m.HandleFunc("GET "+v1+"/jobs/{id}", s.getJob)
@@ -208,6 +214,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not_found", err.Error(), nil)
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", err.Error(), nil)
+	case errors.Is(err, engine.ErrKafka):
+		writeError(w, http.StatusBadGateway, "kafka", err.Error(), nil)
 	case errors.Is(err, secrets.ErrNoKey):
 		writeError(w, http.StatusBadRequest, "no_secret_key", err.Error(), nil)
 	default:

@@ -312,7 +312,8 @@ All mutating calls need a session cookie + CSRF header (`X-Kassette-CSRF`).
 |---|---|---|
 | POST | `/jobs/record` | connection, topics or regex, start (latest/earliest/timestamp), stop condition |
 | POST | `/jobs/play` | source, target conn, topic map, profile, speed, loop, partitioning, timestamps, `confirm_name` for prod |
-| POST | `/jobs/play/dry-run` | same body → first N messages exactly as they'd be sent (no job) |
+| POST | `/jobs/play/dry-run` | same body + `n` → preflight (target topics, partition counts) + first N messages exactly as they'd be sent (no job) |
+| GET  | `/jobs/play/source?tape_id=\|mixtape_id=` | topics, partitions used, count, time range of a play source (for the mapping table) |
 | POST | `/jobs/perf` | source, target, mode (loop/parallel/rate+ramp), uniqueness, producer tuning, probe, lag groups, `confirm_name` |
 | POST | `/jobs/perf/estimate` | memory needed vs budget, message count, avg size |
 | GET  | `/jobs?type=&status=&cursor=` | history |
@@ -459,7 +460,25 @@ affinity: {}
   them with a heap keyed by `(timestamp_ms, topic order, partition, offset)`. That gives
   cross-topic timestamp order **and** keeps each partition's original order even when
   producer timestamps inside a partition are not monotonic. (A strict global sort by
-  timestamp could reorder messages within a partition.)
+  timestamp could reorder messages within a partition.) Streams are
+  `(tape, topic, partition)`, so an "(edits)" tape in a mixtape is its own stream; ties
+  sort by topic, partition, then tape. The mixtape *browser* sorts by
+  `(timestamp, tape, seq)`, which differs from play order only when timestamps inside
+  a partition go backwards.
+- **Play preflight.** Before a job starts (and in every dry run) each target topic is
+  checked: it must exist (no auto-create), and with "keep partitions" it needs at least
+  as many partitions as the source used. Problems are reported per topic; the job is
+  not created.
+- **Timestamps.** `original`, `shift` (first message = play start, recorded gaps kept,
+  loops continue one period later) and `send_time` (added in the play step: stamped at
+  send). With `shift` at speeds above 1× timestamps run ahead of the clock; the
+  preflight warns past one hour, because Kafka 4.0 rejects records stamped more than
+  `log.message.timestamp.after.max.ms` (1 h default) in the future.
+- **No delivery timeout.** franz-go measures `RecordDeliveryTimeout` from the record's
+  own timestamp, so replaying old timestamps would fail at once. Play bounds retries
+  (`RecordRetries(30)`) instead. Perf must do the same.
+- **Prod targets.** Until the guardrails step, prod connections are record-only
+  (play is refused by the engine, the API and the CLI alike).
 - **Timing.** Absolute schedule, no drift: `send_at = start + (ts − ts0) / speed`; loop
   *k* adds `k × (span + gap)`. `max` skips waiting. Sleeps are coarse (≥1 ms), so
   batches go out in bursts at high speed multipliers.

@@ -22,6 +22,7 @@ func Run(t *testing.T, newStore Factory) {
 	t.Run("Jobs", func(t *testing.T) { testJobs(t, newStore(t)) })
 	t.Run("Browse", func(t *testing.T) { testBrowse(t, newStore(t)) })
 	t.Run("TapeMaintenanceAndMixtapes", func(t *testing.T) { testTapeMaintenance(t, newStore(t)) })
+	t.Run("Streams", func(t *testing.T) { testStreams(t, newStore(t)) })
 	t.Run("PingAndStats", func(t *testing.T) {
 		s := newStore(t)
 		if err := s.Ping(context.Background()); err != nil {

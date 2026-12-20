@@ -6,6 +6,7 @@ import { useRunningJobs } from "./hooks/jobs";
 import { JobPage } from "./jobs/JobPage";
 import { JobsPage } from "./jobs/JobsPage";
 import { RecordPage } from "./record/RecordPage";
+import { PlayPage } from "./play/PlayPage";
 import { TapesPage } from "./tapes/TapesPage";
 import { TapeDetailPage } from "./tapes/TapeDetailPage";
 import { MixtapePage, MixtapesPage } from "./mixtapes/MixtapesPage";
@@ -18,7 +19,7 @@ const nav: { to: string; label: string; ready: boolean }[] = [
   { to: "/tapes", label: "Tapes", ready: true },
   { to: "/mixtapes", label: "Mixtapes", ready: true },
   { to: "/profiles", label: "Mutation profiles", ready: false },
-  { to: "/play", label: "Play", ready: false },
+  { to: "/play", label: "Play", ready: true },
   { to: "/perf", label: "Perf", ready: false },
   { to: "/jobs", label: "Jobs", ready: true },
   { to: "/settings", label: "Settings", ready: false },
@@ -103,6 +104,7 @@ export function App() {
             <Route path="/tapes/:id" element={<TapeDetailPage />} />
             <Route path="/mixtapes" element={<MixtapesPage />} />
             <Route path="/mixtapes/:id" element={<MixtapePage />} />
+            <Route path="/play" element={<PlayPage />} />
             <Route path="/jobs" element={<JobsPage />} />
             <Route path="/jobs/:id" element={<JobPage />} />
             <Route path="*" element={<div className="empty">Page not found.</div>} />

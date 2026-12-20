@@ -70,4 +70,26 @@ type MixtapeRepo interface {
 	Messages(ctx context.Context, id int64, after *MixtapeCursor, limit int) ([]Message, error)
 	// Count counts the distinct messages the parts select.
 	Count(ctx context.Context, parts []MixtapePart) (int64, error)
+
+	// Streams lists the ordered streams the parts select: one per
+	// (tape, topic, partition), sorted by tape, topic and partition.
+	// A tape source is played as a single part with an empty filter.
+	Streams(ctx context.Context, parts []MixtapePart) ([]Stream, error)
+	// StreamMessages reads one stream in seq order after afterSeq (-1 = from the start).
+	StreamMessages(ctx context.Context, parts []MixtapePart, s StreamKey, afterSeq int64, limit int) ([]Message, error)
+}
+
+// StreamKey identifies one ordered stream of a play source.
+type StreamKey struct {
+	TapeID    int64  `json:"tape_id"`
+	Topic     string `json:"topic"`
+	Partition int32  `json:"partition"`
+}
+
+// Stream describes one stream of a play source.
+type Stream struct {
+	StreamKey
+	Count   int64 `json:"count"`
+	TsMinMs int64 `json:"ts_min_ms"`
+	TsMaxMs int64 `json:"ts_max_ms"`
 }

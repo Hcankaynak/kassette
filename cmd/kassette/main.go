@@ -34,6 +34,7 @@ Usage:
 Commands:
   serve        Run the web app (default listen :8080)
   record       Record topics into a tape (CLI, no web UI needed)
+  play         Replay a tape or mixtape into a cluster (CLI)
   healthcheck  Exit 0 if the local server's /healthz answers (for Docker HEALTHCHECK)
   version      Print the version
 
@@ -51,6 +52,8 @@ func main() {
 		err = serve(os.Args[2:])
 	case "record":
 		err = record(os.Args[2:])
+	case "play":
+		err = play(os.Args[2:])
 	case "healthcheck":
 		err = healthcheck(os.Args[2:])
 	case "version", "--version", "-v":
